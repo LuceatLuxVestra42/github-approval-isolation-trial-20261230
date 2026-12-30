@@ -1,0 +1,19 @@
+name: Synthetic owner approval probe
+run-name: Synthetic approval ${{ inputs.correlation }}
+on:
+  workflow_dispatch:
+    inputs:
+      correlation:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: Harmless approval marker
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: approval-isolation
+    steps:
+      - name: Emit synthetic marker
+        run: echo APPROVAL_ISOLATION_SYNTHETIC_ONLY
