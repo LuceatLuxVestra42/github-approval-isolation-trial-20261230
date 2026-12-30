@@ -1,0 +1,38 @@
+name: Dispatch synthetic approval probe
+on:
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Launch child and inspect pending approval as bot
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "LuceatLuxVestra42/github-approval-isolation-trial-20261230"
+          correlation="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/approval-probe.yml/dispatches" -f ref=main -f "inputs[correlation]=$correlation" >/dev/null
+          for i in $(seq 1 45); do
+            child=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/approval-probe.yml/runs?event=workflow_dispatch&per_page=20" --jq ".workflow_runs[] | select(.display_title == \"Synthetic approval $correlation\") | .id")
+            if [[ "$child" =~ ^[0-9]+$ ]]; then
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$child")
+              echo "$run" | jq '{id,run_attempt,head_sha,actor:{login:.actor.login,id:.actor.id},triggering_actor:{login:.triggering_actor.login,id:.triggering_actor.id},status,html_url}'
+              if ! echo "$run" | jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .actor.id != 306511590 and .triggering_actor.id != 306511590' >/dev/null; then echo IDENTITY_NOT_SEPARATE; exit 1; fi
+              pending=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$child/pending_deployments")
+              if echo "$pending" | jq -e 'length==1 and .[0].environment.name=="approval-isolation"' >/dev/null; then
+                echo "$pending" | jq '[.[] | {environment:{id:.environment.id,name:.environment.name},current_user_can_approve,reviewers:[.reviewers[]|.reviewer.id]}]'
+                echo "$pending" | jq -e '.[0].current_user_can_approve == false and [.[0].reviewers[].reviewer.id] == [306511590]' >/dev/null
+                echo BOT_NOT_ELIGIBLE_FOR_OWNER_APPROVAL
+                exit 0
+              fi
+            fi
+            sleep 4
+          done
+          echo PENDING_APPROVAL_NOT_OBSERVED
+          exit 1
